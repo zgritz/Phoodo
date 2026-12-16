@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f8f9f6">
+  <meta name="description" content="Личный фотодневник еды с голосовыми заметками и отчётами за неделю и месяц.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Phoodo">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; style-src 'self' 'unsafe-inline'">
+  <title>Phoodo · Дневник питания</title>
+  <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png">
+  <link rel="manifest" href="./app.webmanifest">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="preload" as="font" href="./assets/manrope.woff" type="font/woff" crossorigin>
+</head>
+<body>
+  <header><div class="bar wrap">
+    <button data-act="today" class="brand" aria-label="Phoodo, сегодня"><img alt="" src="./assets/mark.svg">phoodo</button>
+    <nav aria-label="Разделы">
+      <button id="journal" data-act="journal" aria-current="page"><span data-icon="journal"></span>Дневник</button>
+      <button id="review" data-act="review"><span data-icon="chart"></span>Обзор</button>
+    </nav>
+    <button id="settings" data-act="settings" class="round" aria-label="Настройки"><span data-icon="gear"></span></button>
+  </div></header>
+  <main class="wrap" id="app" aria-live="polite">
+    <p class="muted">Открываем дневник…</p>
+    <noscript>Разреши JavaScript, чтобы вести дневник в браузере.</noscript>
+  </main>
+  <dialog id="modal" aria-labelledby="modal-title"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
