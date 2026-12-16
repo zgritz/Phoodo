@@ -1,5 +1,6 @@
 import {i} from './icons.js'
-import {today,dateLabel,shift,weekday,period,entryLabel,stats,startDB,readDiary,setDay,setPrefs,restoreData,validDay} from './diary.js'
+import {today,dateLabel,shift,weekday,period,entryLabel,stats,startDB,readDiary,setDay,updateEntry,setPrefs,restoreData,validDay} from './diary.js'
+import {usesSystemCamera} from './camera.js'
 import {$,modal,escape as esc,sheet,close,toast,plural,dateField,fail} from './ui.js'
 import {createArchive,checkArchive,prompt} from './report.js'
 import {editor,thumbOf} from './editor.js'
@@ -8,6 +9,7 @@ const app=$('#app')
 let diary,page='journal',day=today(),lastToday=day,week=shift(day,-weekday(day))
 let range={from:shift(day,-6),to:day,mode:'week'}
 let archive=null,imported=null,loading=false
+let quickId=null
 const textDate=d=>dateLabel(d,{day:'numeric',month:'long',...(d.slice(0,4)===today().slice(0,4)?{}:{year:'numeric'})})
 const labelDay=d=>d===today()?'Сегодня':d===shift(today(),-1)?'Вчера':textDate(d)
 const dow=d=>['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'][weekday(d)]
@@ -36,8 +38,46 @@ function calendar(){
       <span>${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'][k]}</span><b>${+d.slice(-2)}</b></button>`).join('')}
     <button class="round" data-act="next" ${disabled(shift(week,7)>today())} aria-label="Следующая неделя">${i('next',20)}</button></div>`
 }
+function quickCaption(entry){
+  return `<div class="instant">
+    <button class="preview" data-act="edit" data-id="${entry.id}" aria-label="Открыть снимок"><img alt="" src="${entry.thumb}"></button>
+    <div class="grow">
+      <div class="row"><strong role="status" id="saveState">${i('check',17)}Сохранено</strong>
+        <button class="plain" data-act="append" data-id="${entry.id}">Дополнить ${i('next',14)}</button></div>
+      <input id="caption" aria-label="Подпись к снимку" placeholder="Добавить заметку…" maxlength="2000" enterkeyhint="done" value="${esc(entry.note)}">
+    </div>
+  </div>`
+}
+function bindCaption(entry){
+  const field=$('#caption'),state=$('#saveState')
+  let revision=0
+  field.onkeydown=ev=>{
+    if(ev.key==='Enter'&&!ev.isComposing)field.blur()
+  }
+  field.oninput=async()=>{
+    const n=++revision,note=field.value.trim()
+    field.dataset.pending='true'
+    state.textContent='Сохраняем…'
+    state.classList.remove('failed')
+    try{
+      await updateEntry(entry.id,{note})
+      entry.note=note
+      if(n!==revision||!field.isConnected)return
+      delete field.dataset.pending
+      const title=$('.entries [data-id="'+entry.id+'"] .grow b')
+      if(title)title.textContent=entryLabel(entry)
+      state.innerHTML=i('check',17)+'Сохранено'
+    }catch(error){
+      if(n!==revision)return
+      state.textContent='Текст не сохранён'
+      state.classList.add('failed')
+      fail(error)
+    }
+  }
+}
 function journal(){
   const entries=diary.list.filter(e=>e.date===day)
+  const lastShot=quickId&&entries.find(e=>e.id===quickId)
   const meta=diary.days[day]
   const done=entries.length&&meta?.done
   app.innerHTML=`<div class="heading">
@@ -51,10 +91,11 @@ function journal(){
       <section class="capture" aria-label="Добавить запись">
         <button class="hero" data-act="camera">
           <span class="camera-round">${i('camera',33)}</span><strong>Сделать фото</strong>
-          <span class="hint">Без сохранения в галерею</span>
+          <span class="hint">Сохранится сразу</span>
           <span class="subject"><img src="./assets/bun.webp" alt="">
           <svg viewBox="0 0 250 196" fill="none" aria-hidden="true"><path stroke="white" stroke-width="4.5" stroke-linecap="round" d="M15 47V28q0-10 10-10h19M206 18h19q10 0 10 10v19M15 149v19q0 10 10 10h19M206 178h19q10 0 10-10v-19"/></svg></span>
         </button>
+        ${lastShot?quickCaption(lastShot):''}
         <div class="quick">
           <button class="mic" data-act="mic">${i('mic',29)}Голос</button>
           <button class="text" data-act="text">${i('text',29)}Текст</button>
@@ -70,6 +111,7 @@ function journal(){
           <p>Сделай фото или добавь заметку,<br>чтобы сохранить первый приём пищи.</p></div>`}
       </section>
     </div>${localInfo}`
+  if(lastShot)bindCaption(lastShot)
 }
 function review(){
   const s=summary(),total=s.rows.length
@@ -110,6 +152,7 @@ function draw(){
   else review()
 }
 function navigate(nextPage,d=day){
+  if(nextPage!==page||d!==day)quickId=null
   page=nextPage
   day=d
   week=shift(day,-weekday(day))
@@ -148,15 +191,17 @@ function recent(){
 
 function settings(){
   const p=diary.prefs
-  sheet('Настройки',`<form id="preferences">
+  sheet('Настройки',`<p class="small muted">Phoodo 1.1 · ${usesSystemCamera(navigator)?'Системная камера':'Камера Phoodo'} · Автосохранение фото</p>
+    <form id="preferences">
     <label>Подпись в отчёте<input id="name" value="${esc(p.name)}" placeholder="Имя или псевдоним" maxlength="60"></label>
     <label>Цель и привычные порции<textarea id="context" rows="4" maxlength="1800" placeholder="Например, цель — поддержание веса. В обычном контейнере 60 г сухой крупы. Мясо взвешиваю готовым.">${esc(p.context)}</textarea></label>
     <p class="small muted">Подпись появится в названии ZIP. Подсказки попадут в архив. Можно оставить поля пустыми.</p>
     <button class="primary">Сохранить</button>
     </form>
     <hr><h3>На этом устройстве</h3>
-    <p class="bodycopy">У каждого телефона свой дневник. Фото из камеры Phoodo остаются в этом браузере. После очистки данных или удаления приложения записи могут исчезнуть.</p>
-    <p class="bodycopy">На iPhone открой ссылку в Safari, нажми «Поделиться» и «На экран Домой». Начинай дневник в установленном приложении.</p>
+    <p class="bodycopy">Снимок с главного экрана и подпись под ним сохраняются автоматически. Дождись отметки «Сохранено». Phoodo хранит снимки в дневнике и не добавляет их в галерею.</p>
+    <p class="bodycopy">У каждого телефона свой дневник. При очистке данных или удалении приложения записи могут исчезнуть.</p>
+    ${navigator.standalone||matchMedia('(display-mode: standalone)').matches?'':'<p class="bodycopy">На iPhone открой ссылку в Safari, нажми «Поделиться» и «На экран Домой». Начинай дневник в установленном приложении.</p>'}
     <button class="secondary" data-act="backup">${i('download',18)} Сохранить весь дневник</button>
     <button class="secondary" data-act="restore">${i('restore',18)} Загрузить архив Phoodo</button>
     <input id="import" hidden type="file" accept=".zip,application/zip">
@@ -207,7 +252,15 @@ async function copy(){
   try{await navigator.clipboard.writeText(prompt);toast('Запрос скопирован')}
   catch{sheet('Запрос для чата','<textarea id="prompt" readonly rows="12">'+esc(prompt)+'</textarea>');$('#prompt').select()}
 }
-const record=editor({onSave:async d=>{await refresh(d);toast('Запись сохранена')},getDiary:()=>diary,onDelete:async()=>{await refresh();toast('Запись удалена')}})
+const record=editor({
+  getDiary:()=>diary,
+  onSave:async(d,id)=>{
+    quickId=id
+    await refresh(d)
+    if(!id)toast('Запись сохранена')
+  },
+  onDelete:async()=>{quickId=null;await refresh();toast('Запись удалена')}
+})
 function dismiss(){
   if(loading)return
   if(record.active)return record.dismiss()
@@ -233,7 +286,12 @@ async function act(btn){
     case 'clearWeight':await setDay({...diary.days[day],weight:null});close();return refresh()
     case 'finish':await setDay({...diary.days[day],date:day,done:!diary.days[day]?.done});return refresh()
     case 'recent':return recent()
-    case 'edit':case 'reuse':return record.start(act,day,diary.list.find(e=>e.id===id))
+    case 'edit':case 'append':case 'reuse':{
+      const entry=diary.list.find(e=>e.id===id)
+      if(!entry)return
+      if(id===quickId&&$('#caption')?.dataset.pending)return record.start(act,day,{...entry,note:$('#caption').value.trim()})
+      return record.start(act,day,entry)
+    }
     case 'mic':case 'code':case 'text':case 'camera':return record.start(act,day)
     case 'dates':return dates()
     case 'period':
@@ -281,11 +339,11 @@ async function submit(form){
 }
 
 for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=i(el.dataset.icon)
-modal.oncancel=ev=>{ev.preventDefault();dismiss()}
+modal.oncancel=ev=>{ev.preventDefault();Promise.resolve(dismiss()).catch(fail)}
 modal.addEventListener('click',ev=>{
   if(ev.target!==modal)return
   const r=modal.getBoundingClientRect()
-  if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)dismiss()
+  if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)Promise.resolve(dismiss()).catch(fail)
 })
 modal.onsubmit=ev=>{ev.preventDefault();submit(ev.target).catch(fail)}
 function rollover(){
@@ -300,7 +358,7 @@ function rollover(){
 }
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden)record.pause()
-  else if(!modal.open&&diary){rollover();refresh().catch(fail)}
+  else if(!modal.open&&!record.active&&diary){rollover();refresh().catch(fail)}
 })
 window.addEventListener('pagehide',()=>record.pause())
 setInterval(rollover,30000)
@@ -315,4 +373,4 @@ try{
   app.innerHTML='<div class="card"><h2>Хранилище недоступно</h2><p>Открой приложение в обычной вкладке Safari и разреши хранение данных сайта. Записи пока не сохраняются.</p></div>'
   console.error(e)
 }
-if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{})
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{})

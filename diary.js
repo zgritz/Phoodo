@@ -68,6 +68,17 @@ function write(stores,callback) {
 }
 export const setPrefs=p=>write(['prefs'],s=>s('prefs').put(p,'me'))
 export const setDay=d=>write(['days'],s=>s('days').put(d,d.date))
+// Start the transaction during input, without waiting for blur or a timer.
+// Reading inside the same transaction preserves concurrent edits and deletions.
+export const updateEntry=(id,changes,attachments=null)=>write(attachments?['entries','media']:['entries'],s=>{
+  const store=s('entries')
+  const req=store.get(id)
+  if(attachments)s('media').put(attachments,id)
+  req.onsuccess=()=>{
+    if(req.result)store.put({...req.result,...changes},id)
+    else store.transaction.abort()
+  }
+})
 export const saveEntry=(entry,media,oldDay=null)=>write(['entries','media','days'],s=>{
   if(oldDay)s('days').put({...oldDay,done:false},oldDay.date)
   s('entries').put(entry,entry.id)
